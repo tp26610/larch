@@ -92,7 +92,7 @@ final class TabManager {
         tab.onOptionClick = { [weak self] url in self?.onOpenLittle?(url) }
         tab.onCommandClick = { [weak self, weak tab] url in
             guard let self, let tab else { return }
-            self.newTab(url: url, activate: false, after: tab)
+            self.queueNext(self.newTab(url: url, activate: false, after: tab))
         }
     }
 
@@ -116,6 +116,12 @@ final class TabManager {
     private func stamp(_ tab: Tab) {
         mruCounter += 1
         tab.mruSeq = mruCounter
+    }
+
+    /// 背景開的 Tab 排在目前 Tab 之後的第一順位，按一次 Ctrl+Tab 就切過去（連開多個時是最後開的那個）。
+    private func queueNext(_ tab: Tab) {
+        stamp(tab)
+        if let activeTab { stamp(activeTab) }
     }
 
     /// 已開啟的 Tab（含釘選中開著的），最近使用的在前；沒用過的依清單順序排在後面。

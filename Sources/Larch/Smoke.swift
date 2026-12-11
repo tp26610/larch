@@ -1991,7 +1991,13 @@ extension Smoke {
         page.onCommandClick = { seenCmd.append($0); prevCmd?($0) }
         check("⌘+點連結：取消導覽並背景開新 Tab（不切換焦點）", decide(FakeNavAction(server.url("/b?cmd"), mods: .command)) == .cancel && seenCmd == [server.url("/b?cmd")]
               && tm.tabs.count == tabsN + 1 && tm.activeTab === page && tm.tabs[(tm.tabs.firstIndex { $0 === page } ?? 0) + 1].requestedURL == server.url("/b?cmd"))
-        tm.close(tm.tabs[(tm.tabs.firstIndex { $0 === page } ?? 0) + 1])
+        let background = tm.tabs[(tm.tabs.firstIndex { $0 === page } ?? 0) + 1]
+        check("⌘+點開的背景 Tab 是 Ctrl+Tab 的第一個目標", tm.mruTabs.prefix(2).elementsEqual([page, background], by: ===))
+        _ = decide(FakeNavAction(server.url("/b?cmd2"), mods: .command))
+        let latest = tm.tabs[(tm.tabs.firstIndex { $0 === page } ?? 0) + 1]
+        check("連開兩個：最後開的排第一、先開的其次", latest !== background && tm.mruTabs.prefix(3).elementsEqual([page, latest, background], by: ===))
+        tm.close(latest)
+        tm.close(background)
         seenCmd = []
         check("⌥⌘+點兩者都不攔截", decide(FakeNavAction(server.url("/b"), mods: [.option, .command])) == .allow && seen.isEmpty && seenCmd.isEmpty)
         check("一般點擊不受影響", decide(FakeNavAction(server.url("/b"))) == .allow && seen.isEmpty && seenCmd.isEmpty)
