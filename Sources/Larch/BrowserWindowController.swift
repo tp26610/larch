@@ -668,6 +668,9 @@ final class BrowserWindowController: NSObject, NSTextFieldDelegate, NSWindowDele
 
     // MARK: 尋找與縮放
 
+    let findSpotlight = FindSpotlightView()
+    private weak var findWebView: WKWebView?
+
     @objc func showFind() {
         root.findBar.isHidden = false
         window.makeFirstResponder(root.findBar.field)
@@ -678,7 +681,10 @@ final class BrowserWindowController: NSObject, NSTextFieldDelegate, NSWindowDele
         guard !root.findBar.isHidden else { return }
         root.findBar.isHidden = true
         root.findBar.status.stringValue = ""
-        tabs.activeTab?.webView.evaluateJavaScript("getSelection().removeAllRanges()", completionHandler: nil)
+        findSpotlight.dismiss()
+        // 切換 Tab 時也會走到這裡，要清的是做過尋找的那一頁，不一定是目前的。
+        if let web = findWebView { FindHighlight.clear(in: web) }
+        findWebView = nil
         if root.findBar.field.currentEditor() != nil { window.makeFirstResponder(tabs.activeTab?.webView) }
     }
 
@@ -701,6 +707,20 @@ final class BrowserWindowController: NSObject, NSTextFieldDelegate, NSWindowDele
         config.caseSensitive = false
         let found = (try? await web.find(query, configuration: config))?.matchFound ?? false
         root.findBar.status.stringValue = found ? "" : "No matches"
+        guard found else {
+            findSpotlight.dismiss()
+            return false
+        }
+        findWebView = web
+        let rect = await FindHighlight.mark(in: web)
+        // 等待期間尋找列可能已關閉或切了 Tab。
+        if root.findBar.isHidden || tabs.activeTab?.webView !== web {
+            FindHighlight.clear(in: web)
+        } else if let rect {
+            findSpotlight.show(web.convert(rect, to: root.card), in: root.card)
+        } else {
+            findSpotlight.dismiss()
+        }
         return found
     }
 

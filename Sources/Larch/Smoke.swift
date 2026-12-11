@@ -521,9 +521,34 @@ extension Smoke {
         _ = await wait { t.pageTitle == "Text Page" }
         check("⌘F 顯示尋找列並聚焦", press("f", .command, in: c.window) && !c.root.findBar.isHidden && c.root.findBar.field.currentEditor() != nil)
         check("找得到", await c.find("needle", backwards: false))
+        let styled = "return !!document.getElementById('larch-find-style')"
+        check("找到後聚光燈蓋在卡片上、亮框在卡片內", c.findSpotlight.superview === c.root.card
+              && c.root.card.bounds.intersects(c.findSpotlight.hole) && c.findSpotlight.hole.width > 20)
+        check("聚光燈不擋點擊", c.findSpotlight.hitTest(NSPoint(x: 10, y: 10)) == nil)
+        check("找到後套上黃色反白", (try? await t.webView.callAsyncJavaScript(styled, contentWorld: .page)) as? Bool == true)
+        if let dir = ProcessInfo.processInfo.environment["LARCH_SHOT_DIR"] {
+            let img: NSImage? = await withCheckedContinuation { k in t.webView.takeSnapshot(with: nil) { i, _ in k.resume(returning: i) } }
+            if let img {
+                let out = NSImage(size: img.size)
+                out.lockFocus()
+                img.draw(at: .zero, from: .zero, operation: .copy, fraction: 1)
+                c.findSpotlight.layer?.render(in: NSGraphicsContext.current!.cgContext)
+                out.unlockFocus()
+                if let tiff = out.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/find.png"))
+                }
+            }
+        }
+        check("聚光燈自動消失", await wait { c.findSpotlight.superview == nil })
         check("找不到顯示 No matches", await !c.find("zzzz-none", backwards: false) && c.root.findBar.status.stringValue == "No matches")
         c.closeFind()
-        check("關閉尋找列", c.root.findBar.isHidden)
+        check("關閉尋找列", c.root.findBar.isHidden && c.findSpotlight.superview == nil)
+        var cleared = false
+        for _ in 0..<20 where !cleared {
+            cleared = (try? await t.webView.callAsyncJavaScript(styled, contentWorld: .page)) as? Bool == false
+            if !cleared { try await Task.sleep(nanoseconds: 100_000_000) }
+        }
+        check("關閉後移除黃色反白", cleared)
 
         let host = server.url("/text").host!
         let other = URL(string: "http://localhost:\(server.port)/text")!
