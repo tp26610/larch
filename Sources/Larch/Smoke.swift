@@ -65,7 +65,7 @@ final class FixtureServer: @unchecked Sendable {
     private static func route(_ path: String) -> (String, Data, Double) {
         switch path.split(separator: "?").first.map(String.init) ?? "/" {
         case "/a": return ("text/html; charset=utf-8", html("Page A", "<h1>A</h1>", head: "<link rel=\"icon\" href=\"/icon.png\">"), 0)
-        case "/doc": return ("text/html; charset=utf-8", html("Design Notes — Little Window", "<style>body{font:16px -apple-system,sans-serif;max-width:640px;margin:40px auto;color:#222}h1{font-size:28px}p{line-height:1.6;color:#444}</style><h1>Design notes</h1><p>Peek at a link in a small window, then close it or add it to your tabs. The page keeps its scroll position and login when it moves.</p><p>Press Esc or ⌘W to close. Press ⌘O or ⌘Return to add it to Tabs.</p>"), 0)
+        case "/doc": return ("text/html; charset=utf-8", html("Design Notes — Little Window", "<style>body{font:16px -apple-system,sans-serif;max-width:640px;margin:40px auto;color:#222}h1{font-size:28px}p{line-height:1.6;color:#444}</style><h1>Design notes</h1><p>Peek at a link in a small window, then close it or add it to your tabs. The page keeps its scroll position and login when it moves.</p><p>Press ⌘W to close. Press ⌘O or ⌘Return to add it to Tabs.</p>"), 0)
         case "/b": return ("text/html; charset=utf-8", html("Page B", "<h1>B</h1>"), 0)
         case "/c": return ("text/html; charset=utf-8", html("頁面 C"), 0)
         case "/slow": return ("text/html; charset=utf-8", html("Slow Page"), 1.5)
@@ -1928,8 +1928,10 @@ extension Smoke {
         // 多個 Little
         let l2 = c.openLittle(server.url("/c"))!
         check("可同時開多個 Little", c.littles.count == 2 && l1.window !== l2.window)
-        // Esc / ⌘W / Ctrl+W 在網頁焦點下也能關
-        check("Esc 關閉（網頁取得焦點）", l2.window.firstResponder === l2.tab.webView && l2.window.performKeyEquivalent(with: escEvent(in: l2.window)) && l2.isClosed && c.littles.count == 1)
+        // ⌘W / Ctrl+W 在網頁焦點下也能關；Esc 不關視窗
+        l2.window.performKeyEquivalent(with: escEvent(in: l2.window))
+        check("Esc 不關閉 Little（網頁取得焦點）", l2.window.firstResponder === l2.tab.webView && !l2.isClosed && c.littles.count == 2)
+        l2.close()
         check("關閉後 WKWebView 被清理、不進還原堆疊", l2.tab.webView.navigationDelegate == nil && tm.closedStack.count == closedBefore)
         check("⌘W 關閉", l1.window.performKeyEquivalent(with: keyEvent("w", .command, in: l1.window)) && l1.isClosed && c.littles.isEmpty)
         let l3 = c.openLittle(server.url("/a?l3"))!
@@ -2212,9 +2214,9 @@ extension Smoke {
             let l = m.openLittle(URL(string: "http://localhost:\(server.port)/a?disabled")!)!
             _ = await wait { l.tab.pageTitle == "Page A" }
             let pins = tm.pins.roots.count, tabs = tm.tabs.count, sidebar = m.root.sidebarVisible, closed = tm.closedStack.count
-            let disabled = ["New Tab", "Open Location", "Pin / Unpin Tab", "Toggle Sidebar", "Restore Closed Tab", "New Folder", "Duplicate Tab", "Find…", "Find Next"]
+            let disabled = ["New Tab", "Open Location", "Pin / Unpin Tab", "Toggle Sidebar", "Restore Closed Tab", "New Folder", "Duplicate Tab"]
             check("Little 為 key：不適用的選單項目停用", disabled.allSatisfy { t in menuItem(t).map { !app.validateMenuItem($0) } == true }, "\(disabled.filter { t in menuItem(t).map { app.validateMenuItem($0) } != false })")
-            let allowed = ["Close Tab", "Close Tab (Ctrl+W)", "Reload", "Back", "Forward", "Zoom In", "Zoom Out", "Actual Size", "Copy URL", "Copy URL as Markdown"]
+            let allowed = ["Close Tab", "Close Tab (Ctrl+W)", "Reload", "Back", "Forward", "Zoom In", "Zoom Out", "Actual Size", "Copy URL", "Copy URL as Markdown", "Find…", "Find Next", "Find Previous"]
             check("Little 為 key：可套用的選單項目啟用", allowed.allSatisfy { t in menuItem(t).map { app.validateMenuItem($0) } == true })
             for (chars, mods) in [("d", NSEvent.ModifierFlags.command), ("s", .command), ("t", .command), ("l", .command), ("n", [.command, .shift]), ("t", [.command, .shift]), ("s", .control)] {
                 NSApp.sendEvent(keyEvent(chars, mods, in: l.window))
@@ -2223,6 +2225,12 @@ extension Smoke {
                   && tm.closedStack.count == closed && !m.root.palette.isOpen && !l.isClosed)
             check("Little 為 key 時 ⌘L 叫出 Little 自己的命令列", l.root.palette.isOpen)
             l.root.palette.dismiss()
+            // ⌘F 開 Little 自己的尋找列
+            NSApp.sendEvent(keyEvent("f", .command, in: l.window))
+            check("Little 的 ⌘F 開自己的尋找列、主視窗不動", await wait(2) { l.finder.isOpen && l.root.findBar.field.currentEditor() != nil } && m.root.findBar.isHidden)
+            check("Little 頁內找得到並打聚光燈", await l.finder.find("a", backwards: false) && l.finder.spotlight.superview === l.root.card)
+            NSApp.sendEvent(escEvent(in: l.window))
+            check("Esc 只關 Little 的尋找列與聚光燈", !l.finder.isOpen && l.finder.spotlight.superview == nil && !l.isClosed)
             // 縮放 / 複製網址 / 重新整理 / 上一頁作用在 Little 的頁面，不是主視窗
             let mainZoom = tm.activeTab!.webView.pageZoom
             NSApp.sendEvent(keyEvent("+", .command, in: l.window))
@@ -2244,7 +2252,8 @@ extension Smoke {
             // Esc / ⌘O / ⌘Return 在各種焦點下
             l.window.makeFirstResponder(l.root.reloadButton)
             NSApp.sendEvent(escEvent(in: l.window))
-            check("Esc 在工具列焦點也關閉 Little", l.isClosed)
+            check("Esc 在工具列焦點也不關閉 Little", !l.isClosed)
+            l.close()
             let n = tm.tabs.count
             let l2 = await newLittle("o-key")
             l2.window.makeFirstResponder(l2.root.backButton)

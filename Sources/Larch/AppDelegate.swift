@@ -80,13 +80,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
          #selector(showHistory), #selector(clearHistory), #selector(showTaskManager)]
     }
 
-    /// 以頁面為目標的動作（重新整理、上一頁/下一頁、縮放、複製網址），只有 Little 這類有自己頁面的視窗才允許。
+    /// 以頁面為目標的動作（重新整理、上一頁/下一頁、縮放、複製網址、尋找），只有 Little 這類有自己頁面的視窗才允許。
     private var pageActions: Set<Selector> {
         [#selector(reload), #selector(goBack), #selector(goForward), #selector(zoomIn), #selector(zoomOut),
-         #selector(zoomReset), #selector(copyURL), #selector(copyURLAsMarkdown)]
+         #selector(zoomReset), #selector(copyURL), #selector(copyURLAsMarkdown),
+         #selector(showFind), #selector(findNext), #selector(findPrevious)]
     }
 
-    /// 輔助視窗為 key window 時，其餘會動主視窗的項目（新 Tab、Pin、側邊欄、還原、尋找、⌘L…）一律停用，不會悄悄動到主視窗。
+    /// 輔助視窗為 key window 時，其餘會動主視窗的項目（新 Tab、Pin、側邊欄、還原、⌘L…）一律停用，不會悄悄動到主視窗。
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if let aux = controller?.keyAuxiliary, item.target === self, let action = item.action {
             let allowed = aux.handlesPageActions ? auxiliaryAllowed.union(pageActions) : auxiliaryAllowed
@@ -104,7 +105,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     @objc func goBack() { controller.goBack() }
     @objc func goForward() { controller.goForward() }
     @objc func toggleSidebar() { controller.toggleSidebar() }
-    @objc func showFind() { controller.showFind() }
+    @objc func showFind() {
+        // 從 Little 開命令列後按 ⌘F：先收掉命令列，焦點才會落在尋找列。
+        controller.keyLittle?.root.palette.dismiss()
+        controller.showFind()
+    }
     @objc func findNext() { controller.findMenuNext() }
     @objc func findPrevious() { controller.findMenuPrevious() }
     @objc func zoomIn() { controller.zoomIn() }

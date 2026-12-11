@@ -16,13 +16,16 @@ final class LittleWindow: LarchWindow {
     /// 網頁取得焦點時按鍵會先被 WKWebView 吃掉，所以在視窗層級攔截（與主視窗的 ⌘W 同一個做法）。
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
+        // 輸入法組字中的 Esc 是取消組字，不是關視窗。
+        if event.keyCode == 53, (firstResponder as? NSTextView)?.hasMarkedText() == true { return super.performKeyEquivalent(with: event) }
         let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.capsLock, .numericPad, .function])
         // 注音等非拉丁輸入法下 charactersIgnoringModifiers 不是英文字母：以實體鍵位（ANSI keyCode）為備援。
         let chars = event.charactersIgnoringModifiers?.lowercased()
         let codeKey: [UInt16: String] = [13: "w", 31: "o", 15: "r", 37: "l", 17: "t", 2: "d", 1: "s", 33: "[", 30: "]"]
         let key = (chars.map { $0.unicodeScalars.allSatisfy(\.isASCII) } == true) ? chars : codeKey[event.keyCode]
         switch (mods, key, event.keyCode) {
-        case ([], _, 53): if onEscapeWhileEditing?() == true { return true }; onClose?(); return true  // Esc：命令列開著時只關命令列
+        // Esc 只收命令列或尋找列，不關視窗；其餘交給網頁。
+        case ([], _, 53): return onEscapeWhileEditing?() == true || super.performKeyEquivalent(with: event)
         case ([.command], "w", _), ([.control], "w", _): onClose?(); return true  // ⌘W / Ctrl+W
         case ([.command], "o", _): onAddToTabs?(); return true                    // ⌘O
         case ([.command], _, 36), ([.command], _, 76): onAddToTabs?(); return true // ⌘Return
@@ -59,6 +62,7 @@ final class LittleRootView: NSView {
     let pill = LittlePillView()
     let urlLabel = NSTextField(labelWithString: "")
     let palette = CommandPaletteView()
+    let findBar = FindBar(style: .little)
     let addButton = NSButton()
     private let toolbar = FlippedView()
 
@@ -94,6 +98,7 @@ final class LittleRootView: NSView {
         for v in [backButton, forwardButton, reloadButton, pill, addButton] { toolbar.addSubview(v) }
         addSubview(toolbar)
         addSubview(card)
+        addSubview(findBar)
         palette.allowsActions = false
         addSubview(palette)
     }
@@ -105,6 +110,7 @@ final class LittleRootView: NSView {
         let h = Self.toolbarHeight, m = Theme.margin
         toolbar.frame = NSRect(x: 0, y: bounds.height - h, width: bounds.width, height: h)
         card.frame = NSRect(x: m, y: m, width: max(0, bounds.width - 2 * m), height: max(0, bounds.height - h - m))
+        findBar.frame = NSRect(x: card.frame.maxX - 340 - 12, y: card.frame.maxY - 36 - 12, width: 340, height: 36)
         palette.frame = bounds
         palette.anchorFrame = card.frame
         var x: CGFloat = 84 // 留給紅綠燈
@@ -142,6 +148,9 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     let window: LittleWindow
     let root = LittleRootView()
     let tab: Tab
+    private(set) lazy var finder = FindController(bar: root.findBar, card: root.card, window: window) { [weak self] in
+        self?.tab.webView
+    }
     var onClosed: ((LittleWindowController) -> Void)?
     /// 加到 Tabs：交出 Tab（搬移同一個 WKWebView）。
     var onAddToTabs: ((Tab) -> Void)?
@@ -183,10 +192,12 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
         window.onBack = { [weak self] in self?.tab.webView.goBack() }
         window.onForward = { [weak self] in self?.tab.webView.goForward() }
         window.onEscapeWhileEditing = { [weak self] in
-            guard let self, self.root.palette.isOpen else { return false }
-            self.root.palette.dismiss()
-            return true
+            guard let self else { return false }
+            if self.root.palette.isOpen { self.root.palette.dismiss(); return true }
+            if self.finder.isOpen { self.finder.close(); return true }
+            return false
         }
+        _ = finder
         window.onFocusAddress = { [weak self] in
             self?.showPalette()
         }
@@ -238,6 +249,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     /// 點膠囊 / ⌘L：與 ⌘T 同款的命令列，結果在這個 Little 的頁面載入；預填目前網址並全選。
     func showPalette() {
         guard !closed else { return }
+        finder.close()
         root.palette.placeholder = "Search or enter address"
         root.palette.present()
         if let s = tab.displayURL?.absoluteString, !s.isEmpty {
@@ -264,6 +276,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
 
     func addToTabs() {
         guard !closed else { return }
+        finder.close() // 反白樣式不能跟著頁面搬進主視窗
         transferred = true
         onAddToTabs?(tab)
         window.close()
@@ -277,6 +290,7 @@ final class LittleWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard !closed else { return }
         closed = true
+        finder.spotlight.dismiss()
         if transferred {
             // 搬走的 Tab 屬於主視窗：不能銷毀，也不能清 onChange（adopt 已改接成主視窗的回呼，清掉會讓側邊欄那一列永遠不更新、一直轉圈）。
         } else {

@@ -38,11 +38,7 @@ final class BrowserWindowController: NSObject, NSTextFieldDelegate, NSWindowDele
         if autosave { window.setFrameAutosaveName("MainWindow") }
 
         addressField.delegate = self
-        let fb = root.findBar
-        fb.field.delegate = self
-        fb.nextButton.target = self; fb.nextButton.action = #selector(findNext)
-        fb.prevButton.target = self; fb.prevButton.action = #selector(findPrevious)
-        fb.closeButton.target = self; fb.closeButton.action = #selector(closeFind)
+        _ = finder
         sidebar.backButton.target = self
         sidebar.backButton.action = #selector(goBack)
         sidebar.forwardButton.target = self
@@ -668,61 +664,21 @@ final class BrowserWindowController: NSObject, NSTextFieldDelegate, NSWindowDele
 
     // MARK: 尋找與縮放
 
-    let findSpotlight = FindSpotlightView()
-    private weak var findWebView: WKWebView?
-
-    @objc func showFind() {
-        root.findBar.isHidden = false
-        window.makeFirstResponder(root.findBar.field)
-        root.findBar.field.currentEditor()?.selectAll(nil)
+    private(set) lazy var finder = FindController(bar: root.findBar, card: root.card, window: window) { [weak self] in
+        self?.tabs.activeTab?.webView
     }
+    var findSpotlight: FindSpotlightView { finder.spotlight }
 
-    @objc func closeFind() {
-        guard !root.findBar.isHidden else { return }
-        root.findBar.isHidden = true
-        root.findBar.status.stringValue = ""
-        findSpotlight.dismiss()
-        // 切換 Tab 時也會走到這裡，要清的是做過尋找的那一頁，不一定是目前的。
-        if let web = findWebView { FindHighlight.clear(in: web) }
-        findWebView = nil
-        if root.findBar.field.currentEditor() != nil { window.makeFirstResponder(tabs.activeTab?.webView) }
-    }
+    /// ⌘F 依 key window 分派：Little 有自己的尋找列。
+    private var keyFinder: FindController { keyLittle?.finder ?? finder }
 
-    @objc func findNext() { Task { await find(backwards: false) } }
-    @objc func findPrevious() { Task { await find(backwards: true) } }
-    @objc func findMenuNext() { if root.findBar.isHidden { showFind() } else { findNext() } }
-    @objc func findMenuPrevious() { if root.findBar.isHidden { showFind() } else { findPrevious() } }
+    func showFind() { keyFinder.show() }
+    func closeFind() { finder.close() }
+    func findMenuNext() { let f = keyFinder; if f.isOpen { f.next() } else { f.show() } }
+    func findMenuPrevious() { let f = keyFinder; if f.isOpen { f.previous() } else { f.show() } }
 
-    /// 在目前網頁找字，回傳是否找到（會捲動並反白）。
     @discardableResult
-    func find(_ text: String? = nil, backwards: Bool) async -> Bool {
-        let query = text ?? root.findBar.field.stringValue
-        guard let web = tabs.activeTab?.webView, !query.isEmpty else {
-            root.findBar.status.stringValue = ""
-            return false
-        }
-        let config = WKFindConfiguration()
-        config.backwards = backwards
-        config.wraps = true
-        config.caseSensitive = false
-        let found = (try? await web.find(query, configuration: config))?.matchFound ?? false
-        root.findBar.status.stringValue = found ? "" : "No matches"
-        guard found else {
-            findSpotlight.dismiss()
-            return false
-        }
-        findWebView = web
-        let rect = await FindHighlight.mark(in: web)
-        // 等待期間尋找列可能已關閉或切了 Tab。
-        if root.findBar.isHidden || tabs.activeTab?.webView !== web {
-            FindHighlight.clear(in: web)
-        } else if let rect {
-            findSpotlight.show(web.convert(rect, to: root.card), in: root.card)
-        } else {
-            findSpotlight.dismiss()
-        }
-        return found
-    }
+    func find(_ text: String? = nil, backwards: Bool) async -> Bool { await finder.find(text, backwards: backwards) }
 
     func zoom(direction: Int) {
         guard let tab = targetTab, let host = tab.url?.host, InputNormalizer.isHTTP(tab.url) else { return }
@@ -1085,19 +1041,7 @@ final class BrowserWindowController: NSObject, NSTextFieldDelegate, NSWindowDele
         return true
     }
 
-    func controlTextDidChange(_ obj: Notification) {
-        if obj.object as? NSTextField === root.findBar.field { Task { await find(backwards: false) } }
-    }
-
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        if control === root.findBar.field {
-            if selector == #selector(NSResponder.insertNewline(_:)) {
-                Task { await find(backwards: NSApp.currentEvent?.modifierFlags.contains(.shift) == true) }
-                return true
-            }
-            if selector == #selector(NSResponder.cancelOperation(_:)) { closeFind(); return true }
-            return false
-        }
         if selector == #selector(NSResponder.insertNewline(_:)) {
             submitAddress(addressField.stringValue)
             return true

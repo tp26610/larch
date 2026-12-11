@@ -5,27 +5,38 @@ import AppKit
 final class FindBar: NSView {
     let field = NSTextField()
     let status = NSTextField(labelWithString: "")
-    let prevButton = FindBar.button("chevron.up", "Previous")
-    let nextButton = FindBar.button("chevron.down", "Next")
-    let closeButton = FindBar.button("xmark", "Close")
+    let prevButton: NSButton
+    let nextButton: NSButton
+    let closeButton: NSButton
 
     override var mouseDownCanMoveWindow: Bool { false }
 
-    init() {
+    /// 配色跟著所在的視窗：主視窗是綠色調，Little 是白色調。
+    struct Style {
+        let background, text, muted, border: NSColor
+        static let main = Style(background: Theme.panel, text: Theme.text, muted: Theme.muted, border: Theme.active)
+        static let little = Style(background: Theme.littleFrame, text: Theme.littleToolbarText,
+                                  muted: Theme.littleMuted, border: Theme.littleBorder)
+    }
+
+    init(style: Style = .main) {
+        prevButton = FindBar.button("chevron.up", "Previous", style.muted)
+        nextButton = FindBar.button("chevron.down", "Next", style.muted)
+        closeButton = FindBar.button("xmark", "Close", style.muted)
         super.init(frame: NSRect(x: 0, y: 0, width: 340, height: 36))
         wantsLayer = true
-        layer?.backgroundColor = Theme.panel.cgColor
+        layer?.backgroundColor = style.background.cgColor
         layer?.cornerRadius = 8
         layer?.borderWidth = 1
-        layer?.borderColor = Theme.active.cgColor
+        layer?.borderColor = style.border.cgColor
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
-        field.textColor = Theme.text
+        field.textColor = style.text
         field.font = .systemFont(ofSize: 13)
         field.placeholderString = "Find in page"
         status.font = .systemFont(ofSize: 11)
-        status.textColor = Theme.muted
+        status.textColor = style.muted
         let row = NSStackView(views: [field, status, prevButton, nextButton, closeButton])
         row.spacing = 4
         row.edgeInsets = NSEdgeInsets(top: 4, left: 10, bottom: 4, right: 6)
@@ -40,11 +51,11 @@ final class FindBar: NSView {
 
     required init?(coder: NSCoder) { fatalError() }
 
-    private static func button(_ symbol: String, _ label: String) -> NSButton {
+    private static func button(_ symbol: String, _ label: String, _ tint: NSColor) -> NSButton {
         let b = NSButton()
         b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
         b.isBordered = false
-        b.contentTintColor = Theme.muted
+        b.contentTintColor = tint
         b.toolTip = label
         b.widthAnchor.constraint(equalToConstant: 22).isActive = true
         return b
