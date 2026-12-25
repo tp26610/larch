@@ -25,5 +25,10 @@ Story point 只用 1 / 2 / 3 / 5 / 8 / 13 / 21 / 40 / `?`。例外：Epic 拆成
 ## 發版
 - repo：`tp26610/larch`（公開）。標籤用純 semver：`v0.1.0`、`v0.1.1`…，與 `VERSION` 一致。
 - 版本號由作者（或 Claude）直接決定：修正與小功能升 patch，明顯的大功能才升 minor；發版摘要寫出選的版本與一句理由。
-- 流程：改 `VERSION` → `scripts/dmg.sh` → commit → 打同名 tag → push main 與 tag → `gh release create <tag> --title "..." --notes-file <檔案>`，附上 dmg。
+- 流程：改 `VERSION` → commit（build 號取自 commit 數）→ 簽章打包並公證 → 打同名 tag → push main 與 tag → `gh release create <tag> --title "..." --notes-file <檔案>`，附上 dmg。
+- 簽章打包並公證（沒設 `SIGN_IDENTITY` 會是 ad-hoc，下載後會被 Gatekeeper 擋）：
+  ```bash
+  SIGN_IDENTITY="Developer ID Application: Ming Che Yeh (D39W45PJ9Y)" scripts/dmg.sh && scripts/notarize.sh
+  ```
+  公證用鑰匙圈的 `larch-notary` profile，建立方式見 `scripts/notarize.sh` 開頭註解。
 - Release notes 用繁體中文、結果先行：一行說明，接 `##` 分段（新增 / 修正；首發版用「核心功能 / 已知限制」），每點寫使用者看得到的行為變化，不要貼 commit 清單。patch 版結尾可附 compare 連結 `https://github.com/tp26610/larch/compare/vX...vY`。
